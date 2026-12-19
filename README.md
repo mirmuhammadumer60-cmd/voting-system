@@ -2,7 +2,7 @@
 
 ## Connect Supabase
 
-1. In Supabase, open **SQL Editor**, paste the contents of [`supabase/schema.sql`](./supabase/schema.sql), and run it. It creates the sample projects and vote table, configures row-level security, adds the four subject categories, and installs the vote/admin functions. If you already ran an older version, run this updated script to remove the unused voter-roster and ballot tables; existing project votes are kept.
+1. In Supabase, open **SQL Editor**, paste the contents of [`supabase/schema.sql`](./supabase/schema.sql), and run it. It creates the sample projects, vote and student-profile tables, configures row-level security, adds the subject and campus categories, and installs the vote/admin functions. If you already ran an older version, run this updated script to remove the unused voter-roster and ballot tables; existing project votes are kept.
 2. In the Supabase dashboard, open **Project Settings → API Keys** and copy the Project URL and publishable key into `.env`:
    ```env
    VITE_SUPABASE_URL=https://YOUR_PROJECT_ID.supabase.co
@@ -16,7 +16,7 @@
    on conflict do nothing;
    ```
    Only grant trusted accounts. The admin page requires this Supabase email/password account.
-4. Restart the Vite server with `npm.cmd run dev`. Enter any GR number to open the projects. The subject tabs are **Computer**, **Science**, **Maths**, and **Other**. Clicking **Vote** saves immediately; clicking **Voted** removes it. Each GR number can have up to three active votes.
-5. Open `/admin` directly in the browser to sign in, add projects with a subject, and view vote totals. The totals refresh every five seconds. No link to the admin route is shown in the student interface.
+4. Restart the Vite server with `npm.cmd run dev`. Enter any GR number and student name to open **All Projects**; the name is saved in `public.student_profiles` and updated if entered differently later. Use the subject and campus selectors to filter projects. Each card shows its **Boys campus** or **Olevels Campus** tag. Clicking **Vote** saves immediately; clicking **Voted** removes it. Each GR number can have up to three active votes.
+5. Open `/admin` directly in the browser to sign in, add projects with a subject and campus, and view vote totals. The totals refresh every five seconds and can be filtered by campus. Download the Excel workbook for an all-project overview plus separate **Boys Campus** and **Olevels Campus** sheets. No link to the admin route is shown in the student interface.
 
-**Identity limitation:** a GR number is only an identifier, not authentication. Anyone who knows a GR number can view or change that GR number's votes. Use this setup for demos unless you add a trusted student sign-in or verification step. Production hosting must rewrite `/admin` to the app's `index.html` so the client-side route loads.
+**Identity limitation:** a GR number is only an identifier, not authentication. Anyone who knows a GR number can change that GR number's saved name or votes. Use this setup for demos unless you add a trusted student sign-in or verification step. Production hosting must rewrite `/admin` to the app's `index.html` so the client-side route loads.

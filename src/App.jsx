@@ -1,8 +1,25 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
+import { buildProjectVoteWorkbook } from './lib/projectVoteWorkbook'
 import './App.css'
 
 const PROJECT_SUBJECTS = ['Computer', 'Science', 'Maths', 'Other']
+const PROJECT_CAMPUSES = ['Boys campus', 'Olevels Campus']
+
+function downloadVoteSpreadsheet(projects) {
+  const workbook = buildProjectVoteWorkbook(projects)
+  const blob = new Blob([workbook], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `project-votes-${new Date().toISOString().slice(0, 10)}.xlsx`
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
 function ArrowIcon() {
   return (
@@ -14,6 +31,8 @@ function ArrowIcon() {
 
 function VotingApp() {
   const [studentGr, setStudentGr] = useState('')
+  const [studentName, setStudentName] = useState('')
+  const [studentNameError, setStudentNameError] = useState('')
   const [activeGr, setActiveGr] = useState('')
   const [page, setPage] = useState('login')
   const [projects, setProjects] = useState([])
@@ -22,7 +41,8 @@ function VotingApp() {
   const [voteError, setVoteError] = useState('')
   const [isLoadingProjects, setIsLoadingProjects] = useState(false)
   const [pendingProject, setPendingProject] = useState('')
-  const [selectedSubject, setSelectedSubject] = useState('Computer')
+  const [selectedSubject, setSelectedSubject] = useState('All')
+  const [selectedCampus, setSelectedCampus] = useState('All')
 
   async function handleLogin(event) {
     event.preventDefault()
@@ -38,7 +58,14 @@ function VotingApp() {
       return
     }
 
+    const name = studentName.trim()
+    if (!name) {
+      setStudentNameError('Please enter the student name to continue.')
+      return
+    }
+
     setLoginError('')
+    setStudentNameError('')
     setIsLoadingProjects(true)
 
     if (!supabase) {
@@ -51,7 +78,7 @@ function VotingApp() {
       const [projectsResult, votesResult] = await Promise.all([
         supabase
           .from('projects')
-          .select('slug, title, subject')
+          .select('slug, title, subject, campus')
           .eq('is_active', true)
           .order('display_order'),
         supabase.rpc('get_project_votes', { p_gr_number: grNumber }),
@@ -64,13 +91,20 @@ function VotingApp() {
         return
       }
 
+      const { data: savedName, error: nameError } = await supabase.rpc('save_student_name', {
+        p_gr_number: grNumber,
+        p_student_name: name,
+      })
+      if (nameError) throw nameError
+
       setProjects(projectsResult.data)
       setSelectedProjects(votesResult.data ?? [])
       setActiveGr(grNumber)
+      setStudentName(savedName)
       setPage('projects')
     } catch (error) {
-      console.error('Failed to load projects from Supabase:', error)
-      setLoginError('We could not load the projects. Please try again or ask a teacher for help.')
+      console.error('Failed to complete student login:', error)
+      setLoginError('We could not load projects or save the student details. Please try again or ask a teacher for help.')
     } finally {
       setIsLoadingProjects(false)
     }
@@ -113,15 +147,22 @@ function VotingApp() {
   function signOut() {
     setPage('login')
     setStudentGr('')
+    setStudentName('')
+    setStudentNameError('')
     setActiveGr('')
     setSelectedProjects([])
     setVoteError('')
     setLoginError('')
     setProjects([])
     setPendingProject('')
+    setSelectedSubject('All')
+    setSelectedCampus('All')
   }
 
-  const visibleProjects = projects.filter((project) => project.subject === selectedSubject)
+  const visibleProjects = projects.filter((project) =>
+    (selectedSubject === 'All' || project.subject === selectedSubject)
+    && (selectedCampus === 'All' || project.campus === selectedCampus),
+  )
 
   return (
     <div className="app-shell">
@@ -140,6 +181,7 @@ function VotingApp() {
         {page !== 'login' && (
           <div className="student-menu">
             <span className="student-avatar">{activeGr.slice(0, 2).toUpperCase()}</span>
+            <span className="student-name" title={studentName}>{studentName}</span>
             <span className="student-gr">GR No. {activeGr}</span>
             <button type="button" className="sign-out" onClick={signOut}>
               Sign out
@@ -180,6 +222,28 @@ function VotingApp() {
                 ) : (
                   <span className="field-message" id="gr-help">Your GR number is on your student ID card.</span>
                 )}
+                <label htmlFor="student-name">Student name</label>
+                <input
+                  className={`login-text-input ${studentNameError ? 'input-error' : ''}`}
+                  id="student-name"
+                  type="text"
+                  value={studentName}
+                  onChange={(event) => {
+                    setStudentName(event.target.value)
+                    if (studentNameError) setStudentNameError('')
+                  }}
+                  placeholder="e.g. Alex Smith"
+                  autoComplete="name"
+                  required
+                  maxLength={100}
+                  aria-describedby={studentNameError ? 'student-name-error' : 'student-name-help'}
+                  aria-invalid={Boolean(studentNameError)}
+                />
+                {studentNameError ? (
+                  <span className="field-message error-message" id="student-name-error">{studentNameError}</span>
+                ) : (
+                  <span className="field-message" id="student-name-help">Saved in Supabase with this GR number.</span>
+                )}
                 <button className="primary-button login-button" type="submit" disabled={isLoadingProjects}>
                   {isLoadingProjects ? 'Loading…' : 'Continue'} {!isLoadingProjects && <ArrowIcon />}
                 </button>
@@ -214,28 +278,44 @@ function VotingApp() {
             Tap Vote to add a project or Voted to remove it. You can have up to 3 active votes.
           </div>
 
-          <div className="subject-tabs" role="tablist" aria-label="Project subjects">
-            {PROJECT_SUBJECTS.map((subject) => (
+          <div className="project-filters">
+            <div className="project-tabs">
               <button
                 type="button"
-                role="tab"
-                id={`subject-tab-${subject.toLowerCase()}`}
-                aria-selected={selectedSubject === subject}
-                aria-controls="subject-projects"
-                className={`subject-tab ${selectedSubject === subject ? 'active' : ''}`}
-                key={subject}
-                onClick={() => setSelectedSubject(subject)}
+                className={`project-tab ${selectedSubject === 'All' ? 'active' : ''}`}
+                aria-pressed={selectedSubject === 'All'}
+                onClick={() => setSelectedSubject('All')}
               >
-                {subject}
+                All Projects
               </button>
-            ))}
+            </div>
+            <label className="subject-filter" htmlFor="subject-filter">
+              <span>Subject</span>
+              <select
+                className="subject-select"
+                id="subject-filter"
+                value={selectedSubject}
+                onChange={(event) => setSelectedSubject(event.target.value)}
+              >
+                <option value="All">All subjects</option>
+                {PROJECT_SUBJECTS.map((subject) => <option key={subject}>{subject}</option>)}
+              </select>
+            </label>
+            <label className="campus-filter" htmlFor="campus-filter">
+              <span>Campus</span>
+              <select
+                className="campus-select"
+                id="campus-filter"
+                value={selectedCampus}
+                onChange={(event) => setSelectedCampus(event.target.value)}
+              >
+                <option value="All">All campuses</option>
+                {PROJECT_CAMPUSES.map((campus) => <option key={campus}>{campus}</option>)}
+              </select>
+            </label>
           </div>
 
-          <div
-            id="subject-projects"
-            role="tabpanel"
-            aria-labelledby={`subject-tab-${selectedSubject.toLowerCase()}`}
-          >
+          <div>
             <div className="projects-grid">
               {visibleProjects.map((project) => {
                 const isSelected = selectedProjects.includes(project.slug)
@@ -247,7 +327,10 @@ function VotingApp() {
                     key={project.slug}
                   >
                     <div className="project-content">
-                      <h2>{project.title}</h2>
+                      <div className="project-title-group">
+                        <h2>{project.title}</h2>
+                        <span className="campus-tag">{project.campus}</span>
+                      </div>
                       <button
                         type="button"
                         className={`vote-button ${isSelected ? 'voted' : ''}`}
@@ -264,7 +347,9 @@ function VotingApp() {
               })}
             </div>
             {visibleProjects.length === 0 && (
-              <p className="empty-projects" role="status">No {selectedSubject} projects yet.</p>
+              <p className="empty-projects" role="status">
+                No projects match these filters.
+              </p>
             )}
           </div>
 
@@ -290,6 +375,8 @@ function AdminPage() {
   const [password, setPassword] = useState('')
   const [projectTitle, setProjectTitle] = useState('')
   const [projectSubject, setProjectSubject] = useState('Computer')
+  const [projectCampus, setProjectCampus] = useState(PROJECT_CAMPUSES[0])
+  const [selectedAdminCampus, setSelectedAdminCampus] = useState('All')
   const [adminProjects, setAdminProjects] = useState([])
   const [authError, setAuthError] = useState(
     supabase ? '' : 'Supabase is not configured. Check the project environment variables.',
@@ -299,6 +386,10 @@ function AdminPage() {
   const [successMessage, setSuccessMessage] = useState('')
   const [isSigningIn, setIsSigningIn] = useState(false)
   const [isAddingProject, setIsAddingProject] = useState(false)
+
+  const visibleAdminProjects = adminProjects.filter((project) =>
+    selectedAdminCampus === 'All' || project.project_campus === selectedAdminCampus,
+  )
 
   useEffect(() => {
     if (!supabase) return undefined
@@ -414,6 +505,7 @@ function AdminPage() {
       const { error } = await supabase.rpc('admin_add_project', {
         p_title: projectTitle,
         p_subject: projectSubject,
+        p_campus: projectCampus,
       })
       if (error) throw error
 
@@ -538,6 +630,15 @@ function AdminPage() {
                   >
                     {PROJECT_SUBJECTS.map((subject) => <option key={subject}>{subject}</option>)}
                   </select>
+                  <label htmlFor="project-campus">Campus</label>
+                  <select
+                    className="admin-input"
+                    id="project-campus"
+                    value={projectCampus}
+                    onChange={(event) => setProjectCampus(event.target.value)}
+                  >
+                    {PROJECT_CAMPUSES.map((campus) => <option key={campus}>{campus}</option>)}
+                  </select>
                   {formError && <p className="admin-error" role="alert">{formError}</p>}
                   {successMessage && <p className="admin-success" role="status">{successMessage}</p>}
                   <button className="primary-button admin-submit" type="submit" disabled={isAddingProject}>
@@ -547,21 +648,47 @@ function AdminPage() {
               </section>
 
               <section className="admin-panel">
-                <h2>Live votes</h2>
-                {adminProjects.length ? (
+                <div className="admin-votes-heading">
+                  <h2>Live votes</h2>
+                  <button
+                    className="download-button"
+                    type="button"
+                    onClick={() => downloadVoteSpreadsheet(adminProjects)}
+                    disabled={adminProjects.length === 0}
+                  >
+                    Download Excel sheet
+                  </button>
+                </div>
+                <p className="download-help">Workbook includes all projects and separate sheets for each campus.</p>
+                <label className="admin-campus-filter" htmlFor="admin-campus-filter">
+                  <span>Filter campus</span>
+                  <select
+                    id="admin-campus-filter"
+                    value={selectedAdminCampus}
+                    onChange={(event) => setSelectedAdminCampus(event.target.value)}
+                  >
+                    <option value="All">All campuses</option>
+                    {PROJECT_CAMPUSES.map((campus) => <option key={campus}>{campus}</option>)}
+                  </select>
+                </label>
+                {visibleAdminProjects.length ? (
                   <div className="admin-vote-list">
-                    {adminProjects.map((project) => (
+                    {visibleAdminProjects.map((project) => (
                       <div className="admin-vote-row" key={project.project_slug}>
                         <div>
                           <strong>{project.project_title}</strong>
-                          <span>{project.project_subject}</span>
+                          <span>{project.project_subject} · {project.project_campus}</span>
                         </div>
                         <strong className="admin-vote-count">{project.vote_count}</strong>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <p className="admin-status">No projects yet. Add one to get started.</p>
+                  <p className="admin-status">
+                    {adminProjects.length === 0
+                      ? 'No projects yet. Add one to get started.'
+                      : `No projects for ${selectedAdminCampus}.`}
+                  </p>
                 )}
               </section>
             </div>
