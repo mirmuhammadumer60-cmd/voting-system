@@ -1,6 +1,7 @@
 create table if not exists public.projects (
   slug text primary key,
   title text not null,
+  subject text not null default 'Other',
   description text not null,
   category text not null,
   team text not null,
@@ -11,42 +12,73 @@ create table if not exists public.projects (
   is_active boolean not null default true
 );
 
-create table if not exists public.student_voters (
-  gr_number text primary key,
-  created_at timestamptz not null default now(),
-  constraint student_voters_gr_number_normalized
-    check (gr_number = upper(btrim(gr_number)) and gr_number ~ '^[A-Z0-9-]{1,32}$')
-);
+alter table public.projects
+  add column if not exists subject text not null default 'Other';
 
-create table if not exists public.ballots (
-  gr_number text primary key references public.student_voters (gr_number),
-  submitted_at timestamptz not null default now()
+alter table public.projects
+  alter column description set default '',
+  alter column category set default '',
+  alter column team set default '',
+  alter column emoji set default '',
+  alter column color set default '',
+  alter column initials set default '';
+
+alter table public.projects
+  drop constraint if exists projects_subject_check;
+alter table public.projects
+  add constraint projects_subject_check
+  check (subject in ('Computer', 'Science', 'Maths', 'Other'));
+
+create table if not exists public.admin_users (
+  user_id uuid primary key references auth.users (id) on delete cascade
 );
 
 create table if not exists public.votes (
-  gr_number text not null references public.ballots (gr_number),
+  gr_number text not null,
   project_slug text not null references public.projects (slug),
   primary key (gr_number, project_slug)
 );
 
+create index if not exists votes_project_slug_idx on public.votes (project_slug);
+
+drop function if exists public.submit_vote(text, text[]);
+
+alter table public.votes
+  drop constraint if exists votes_gr_number_fkey;
+
+drop table if exists public.ballots;
+drop table if exists public.student_voters;
+
 insert into public.projects (
-  slug, title, description, category, team, emoji, color, initials, display_order
+  slug, title, subject, description, category, team, emoji, color, initials, display_order
 ) values
-  ('greensteps', 'GreenSteps', 'A smarter way to sort waste and keep our campus clean.', 'Sustainability', 'Grade 8 · Team 04', '🌱', 'mint', 'GS', 1),
-  ('studybuddy', 'Study Buddy', 'Students helping students learn, one question at a time.', 'Learning', 'Grade 9 · Team 02', '📚', 'lavender', 'SB', 2),
-  ('hydrohero', 'Hydro Hero', 'Save every drop with a simple water-use monitor.', 'Innovation', 'Grade 7 · Team 06', '💧', 'blue', 'HH', 3),
-  ('mindfulmoments', 'Mindful Moments', 'Little daily habits for a calmer, happier school day.', 'Wellbeing', 'Grade 10 · Team 01', '☀️', 'peach', 'MM', 4),
-  ('brightbite', 'Bright Bite', 'Making healthy, delicious snacks easier to find.', 'Wellbeing', 'Grade 8 · Team 03', '🍊', 'yellow', 'BB', 5),
-  ('safesteps', 'SafeSteps', 'A student-made guide to getting around campus safely.', 'Community', 'Grade 9 · Team 05', '🧭', 'pink', 'SS', 6)
+  ('greensteps', 'GreenSteps', 'Science', 'A smarter way to sort waste and keep our campus clean.', 'Sustainability', 'Grade 8 · Team 04', '🌱', 'mint', 'GS', 1),
+  ('studybuddy', 'Study Buddy', 'Maths', 'Students helping students learn, one question at a time.', 'Learning', 'Grade 9 · Team 02', '📚', 'lavender', 'SB', 2),
+  ('hydrohero', 'Hydro Hero', 'Science', 'Save every drop with a simple water-use monitor.', 'Innovation', 'Grade 7 · Team 06', '💧', 'blue', 'HH', 3),
+  ('mindfulmoments', 'Mindful Moments', 'Other', 'Little daily habits for a calmer, happier school day.', 'Wellbeing', 'Grade 10 · Team 01', '☀️', 'peach', 'MM', 4),
+  ('brightbite', 'Bright Bite', 'Maths', 'Making healthy, delicious snacks easier to find.', 'Wellbeing', 'Grade 8 · Team 03', '🍊', 'yellow', 'BB', 5),
+  ('safesteps', 'SafeSteps', 'Computer', 'A student-made guide to getting around campus safely.', 'Community', 'Grade 9 · Team 05', '🧭', 'pink', 'SS', 6)
 on conflict (slug) do nothing;
 
-alter table public.projects enable row level security;
-alter table public.student_voters enable row level security;
-alter table public.ballots enable row level security;
-alter table public.votes enable row level security;
+update public.projects
+  set subject = case slug
+    when 'greensteps' then 'Science'
+    when 'studybuddy' then 'Maths'
+    when 'hydrohero' then 'Science'
+    when 'mindfulmoments' then 'Other'
+    when 'brightbite' then 'Maths'
+    when 'safesteps' then 'Computer'
+    else subject
+  end
+  where slug in ('greensteps', 'studybuddy', 'hydrohero', 'mindfulmoments', 'brightbite', 'safesteps');
 
-revoke all on table public.projects, public.student_voters, public.ballots, public.votes
+alter table public.projects enable row level security;
+alter table public.votes enable row level security;
+alter table public.admin_users enable row level security;
+
+revoke all on table public.projects, public.votes
   from anon, authenticated;
+revoke all on table public.admin_users from anon, authenticated;
 grant select on table public.projects to anon, authenticated;
 
 drop policy if exists "Anyone can read active projects" on public.projects;
@@ -56,19 +88,15 @@ create policy "Anyone can read active projects"
   to anon, authenticated
   using (is_active);
 
-create or replace function public.submit_vote(
-  p_gr_number text,
-  p_project_slugs text[]
-)
-returns void
+create or replace function public.get_project_votes(p_gr_number text)
+returns text[]
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
   v_gr_number text;
-  v_unique_project_count integer;
-  v_active_project_count integer;
+  v_project_slugs text[];
 begin
   v_gr_number := pg_catalog.upper(pg_catalog.btrim(p_gr_number));
 
@@ -76,51 +104,190 @@ begin
     raise exception 'Enter a valid student GR number.';
   end if;
 
-  if p_project_slugs is null
-    or pg_catalog.cardinality(p_project_slugs) < 1
-    or pg_catalog.cardinality(p_project_slugs) > 3 then
-    raise exception 'Select between one and three projects.';
-  end if;
+  select coalesce(
+    pg_catalog.array_agg(project_slug order by project_slug),
+    array[]::text[]
+  )
+    into v_project_slugs
+    from public.votes
+    where gr_number = v_gr_number;
 
-  select pg_catalog.count(distinct selected.slug)::integer
-    into v_unique_project_count
-    from pg_catalog.unnest(p_project_slugs) as selected(slug);
-
-  if v_unique_project_count <> pg_catalog.cardinality(p_project_slugs) then
-    raise exception 'Each selected project must be unique.';
-  end if;
-
-  if not exists (
-    select 1
-      from public.student_voters
-      where gr_number = v_gr_number
-  ) then
-    raise exception 'Student GR number is not on the voter list.';
-  end if;
-
-  select pg_catalog.count(*)::integer
-    into v_active_project_count
-    from public.projects
-    where slug = any(p_project_slugs)
-      and is_active;
-
-  if v_active_project_count <> v_unique_project_count then
-    raise exception 'One or more selected projects are unavailable.';
-  end if;
-
-  insert into public.ballots (gr_number)
-    values (v_gr_number)
-    on conflict (gr_number) do nothing;
-
-  if not found then
-    raise exception 'This student has already voted.';
-  end if;
-
-  insert into public.votes (gr_number, project_slug)
-    select v_gr_number, selected.slug
-      from pg_catalog.unnest(p_project_slugs) as selected(slug);
+  return v_project_slugs;
 end;
 $$;
 
-revoke all on function public.submit_vote(text, text[]) from public;
-grant execute on function public.submit_vote(text, text[]) to anon, authenticated;
+create or replace function public.set_project_vote(
+  p_gr_number text,
+  p_project_slug text,
+  p_voted boolean
+)
+returns text[]
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_gr_number text;
+  v_vote_count integer;
+  v_project_slugs text[];
+begin
+  v_gr_number := pg_catalog.upper(pg_catalog.btrim(p_gr_number));
+
+  if v_gr_number is null or v_gr_number !~ '^[A-Z0-9-]{1,32}$' then
+    raise exception 'Enter a valid student GR number.';
+  end if;
+
+  if p_voted is null then
+    raise exception 'Choose whether to vote or unvote the project.';
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(v_gr_number));
+
+  if p_voted then
+    if not exists (
+      select 1
+        from public.projects
+        where slug = p_project_slug
+          and is_active
+    ) then
+      raise exception 'Project is not available.';
+    end if;
+
+    if not exists (
+      select 1
+        from public.votes
+        where gr_number = v_gr_number
+          and project_slug = p_project_slug
+    ) then
+      select pg_catalog.count(*)::integer
+        into v_vote_count
+        from public.votes
+        where gr_number = v_gr_number;
+
+      if v_vote_count >= 3 then
+        raise exception 'You can vote for up to three projects.';
+      end if;
+
+      insert into public.votes (gr_number, project_slug)
+        values (v_gr_number, p_project_slug)
+        on conflict (gr_number, project_slug) do nothing;
+    end if;
+  else
+    delete from public.votes
+      where gr_number = v_gr_number
+        and project_slug = p_project_slug;
+  end if;
+
+  select coalesce(
+    pg_catalog.array_agg(project_slug order by project_slug),
+    array[]::text[]
+  )
+    into v_project_slugs
+    from public.votes
+    where gr_number = v_gr_number;
+
+  return v_project_slugs;
+end;
+$$;
+
+revoke all on function public.get_project_votes(text) from public;
+revoke all on function public.set_project_vote(text, text, boolean) from public;
+grant execute on function public.get_project_votes(text) to anon, authenticated;
+grant execute on function public.set_project_vote(text, text, boolean) to anon, authenticated;
+
+create or replace function public.get_admin_vote_counts()
+returns table (
+  project_slug text,
+  project_title text,
+  project_subject text,
+  vote_count bigint
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not exists (
+    select 1
+      from public.admin_users
+      where user_id = auth.uid()
+  ) then
+    raise exception 'Admin access required.';
+  end if;
+
+  return query
+    select p.slug, p.title, p.subject, pg_catalog.count(v.gr_number)::bigint
+      from public.projects as p
+      left join public.votes as v on v.project_slug = p.slug
+      where p.is_active
+      group by p.slug, p.title, p.subject
+      order by p.subject, p.title;
+end;
+$$;
+
+create or replace function public.admin_add_project(
+  p_title text,
+  p_subject text
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_title text;
+  v_slug_base text;
+  v_slug text;
+  v_suffix integer := 2;
+  v_display_order integer;
+begin
+  if auth.uid() is null or not exists (
+    select 1
+      from public.admin_users
+      where user_id = auth.uid()
+  ) then
+    raise exception 'Admin access required.';
+  end if;
+
+  v_title := pg_catalog.btrim(p_title);
+  if v_title is null or v_title = '' or pg_catalog.length(v_title) > 120 then
+    raise exception 'Project title must be between 1 and 120 characters.';
+  end if;
+
+  if p_subject is null or p_subject not in ('Computer', 'Science', 'Maths', 'Other') then
+    raise exception 'Choose a valid project subject.';
+  end if;
+
+  v_slug_base := pg_catalog.btrim(
+    pg_catalog.lower(pg_catalog.regexp_replace(v_title, '[^a-zA-Z0-9]+', '-', 'g')),
+    '-'
+  );
+  if v_slug_base = '' then
+    v_slug_base := 'project';
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('admin-project-slugs')
+  );
+
+  v_slug := v_slug_base;
+  while exists (select 1 from public.projects where slug = v_slug) loop
+    v_slug := v_slug_base || '-' || v_suffix::text;
+    v_suffix := v_suffix + 1;
+  end loop;
+
+  select coalesce(pg_catalog.max(display_order), 0) + 1
+    into v_display_order
+    from public.projects;
+
+  insert into public.projects (slug, title, subject, display_order)
+    values (v_slug, v_title, p_subject, v_display_order);
+
+  return v_slug;
+end;
+$$;
+
+revoke all on function public.get_admin_vote_counts() from public, anon, authenticated;
+revoke all on function public.admin_add_project(text, text) from public, anon, authenticated;
+grant execute on function public.get_admin_vote_counts() to authenticated;
+grant execute on function public.admin_add_project(text, text) to authenticated;

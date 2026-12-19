@@ -2,21 +2,21 @@
 
 ## Connect Supabase
 
-1. In Supabase, open **SQL Editor**, paste the contents of [`supabase/schema.sql`](./supabase/schema.sql), and run it. This creates the projects, voter roster, ballot and vote tables, row-level security policies, and the vote-submission function.
+1. In Supabase, open **SQL Editor**, paste the contents of [`supabase/schema.sql`](./supabase/schema.sql), and run it. It creates the sample projects and vote table, configures row-level security, adds the four subject categories, and installs the vote/admin functions. If you already ran an older version, run this updated script to remove the unused voter-roster and ballot tables; existing project votes are kept.
 2. In the Supabase dashboard, open **Project Settings → API Keys** and copy the Project URL and publishable key into `.env`:
    ```env
    VITE_SUPABASE_URL=https://YOUR_PROJECT_ID.supabase.co
    VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
    ```
    `.env` is ignored by Git. Never put a `service_role` or secret key in this frontend app.
-3. Add eligible students to `public.student_voters` using the Table Editor, or run a query like this in the SQL Editor after replacing the example value:
+3. In Supabase **Authentication → Users**, create an account for each admin. Then grant the account admin access in SQL Editor (replace the email):
    ```sql
-   insert into public.student_voters (gr_number)
-   values ('REPLACE_WITH_A_STUDENT_GR_NUMBER');
+   insert into public.admin_users (user_id)
+   select id from auth.users where email = 'admin@example.com'
+   on conflict do nothing;
    ```
-4. Update the sample projects in `public.projects` using the Table Editor. The app displays active projects in `display_order`.
-5. Restart the Vite server with `npm.cmd run dev`. The app loads projects from Supabase and submits votes through `public.submit_vote`.
+   Only grant trusted accounts. The admin page requires this Supabase email/password account.
+4. Restart the Vite server with `npm.cmd run dev`. Enter any GR number to open the projects. The subject tabs are **Computer**, **Science**, **Maths**, and **Other**. Clicking **Vote** saves immediately; clicking **Voted** removes it. Each GR number can have up to three active votes.
+5. Open `/admin` directly in the browser to sign in, add projects with a subject, and view vote totals. The totals refresh every five seconds. No link to the admin route is shown in the student interface.
 
-The database function checks that a GR number is on the voter list, accepts one to three distinct active projects, and allows only one ballot per GR number. Ballot creation and its selected projects are written together.
-
-**Identity limitation:** a GR number alone does not prove who is using it. Someone who knows another student's GR number could submit a ballot for them. This setup is suitable for wiring up and testing the app, but before a real election, add student authentication or a trusted one-time verification step and bind ballots to the verified identity.
+**Identity limitation:** a GR number is only an identifier, not authentication. Anyone who knows a GR number can view or change that GR number's votes. Use this setup for demos unless you add a trusted student sign-in or verification step. Production hosting must rewrite `/admin` to the app's `index.html` so the client-side route loads.
