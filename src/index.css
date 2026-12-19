@@ -1,7 +1,7 @@
 :root {
   font-family: Inter, 'Segoe UI', Arial, sans-serif;
-  color: #39443b;
-  background: #fbfaf7;
+  color: #24354f;
+  background: #f4f7fb;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -19,12 +19,13 @@
 html {
   min-width: 320px;
   min-height: 100%;
-  background: #fbfaf7;
+  background: #f4f7fb;
 }
 
 body {
   min-width: 320px;
   min-height: 100vh;
+  min-height: 100dvh;
   margin: 0;
 }
 
@@ -38,10 +39,10 @@ button {
 }
 
 ::selection {
-  color: #24352b;
-  background: #dce9d9;
+  color: #082961;
+  background: #edf2fa;
 }
 
 :focus-visible {
-  outline-color: #568461;
+  outline-color: #174b93;
 }

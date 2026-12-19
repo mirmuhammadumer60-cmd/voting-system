@@ -30,7 +30,22 @@ alter table public.projects
   drop constraint if exists projects_subject_check;
 alter table public.projects
   add constraint projects_subject_check
-  check (subject in ('Computer', 'Science', 'Maths', 'Other'));
+  check (subject in (
+    'Biology',
+    'Chemistry',
+    'Computer',
+    'Computer Science',
+    'Gaza & Palestine',
+    'Geography',
+    'History',
+    'Islamiyat',
+    'Maths',
+    'Mathematics',
+    'Other',
+    'Pakistan Studies',
+    'Physics',
+    'Science'
+  ));
 alter table public.projects
   drop constraint if exists projects_campus_check;
 alter table public.projects
@@ -66,38 +81,6 @@ alter table public.votes
 
 drop table if exists public.ballots;
 drop table if exists public.student_voters;
-
-insert into public.projects (
-  slug, title, subject, campus, description, category, team, emoji, color, initials, display_order
-) values
-  ('greensteps', 'GreenSteps', 'Science', 'Boys campus', 'A smarter way to sort waste and keep our campus clean.', 'Sustainability', 'Grade 8 · Team 04', '🌱', 'mint', 'GS', 1),
-  ('studybuddy', 'Study Buddy', 'Maths', 'Olevels Campus', 'Students helping students learn, one question at a time.', 'Learning', 'Grade 9 · Team 02', '📚', 'lavender', 'SB', 2),
-  ('hydrohero', 'Hydro Hero', 'Science', 'Boys campus', 'Save every drop with a simple water-use monitor.', 'Innovation', 'Grade 7 · Team 06', '💧', 'blue', 'HH', 3),
-  ('mindfulmoments', 'Mindful Moments', 'Other', 'Olevels Campus', 'Little daily habits for a calmer, happier school day.', 'Wellbeing', 'Grade 10 · Team 01', '☀️', 'peach', 'MM', 4),
-  ('brightbite', 'Bright Bite', 'Maths', 'Boys campus', 'Making healthy, delicious snacks easier to find.', 'Wellbeing', 'Grade 8 · Team 03', '🍊', 'yellow', 'BB', 5),
-  ('safesteps', 'SafeSteps', 'Computer', 'Olevels Campus', 'A student-made guide to getting around campus safely.', 'Community', 'Grade 9 · Team 05', '🧭', 'pink', 'SS', 6)
-on conflict (slug) do nothing;
-
-update public.projects
-  set subject = case slug
-        when 'greensteps' then 'Science'
-        when 'studybuddy' then 'Maths'
-        when 'hydrohero' then 'Science'
-        when 'mindfulmoments' then 'Other'
-        when 'brightbite' then 'Maths'
-        when 'safesteps' then 'Computer'
-        else subject
-      end,
-      campus = case slug
-        when 'greensteps' then 'Boys campus'
-        when 'studybuddy' then 'Olevels Campus'
-        when 'hydrohero' then 'Boys campus'
-        when 'mindfulmoments' then 'Olevels Campus'
-        when 'brightbite' then 'Boys campus'
-        when 'safesteps' then 'Olevels Campus'
-        else campus
-      end
-  where slug in ('greensteps', 'studybuddy', 'hydrohero', 'mindfulmoments', 'brightbite', 'safesteps');
 
 alter table public.projects enable row level security;
 alter table public.votes enable row level security;
@@ -327,7 +310,22 @@ begin
     raise exception 'Project title must be between 1 and 120 characters.';
   end if;
 
-  if p_subject is null or p_subject not in ('Computer', 'Science', 'Maths', 'Other') then
+  if p_subject is null or p_subject not in (
+    'Biology',
+    'Chemistry',
+    'Computer',
+    'Computer Science',
+    'Gaza & Palestine',
+    'Geography',
+    'History',
+    'Islamiyat',
+    'Maths',
+    'Mathematics',
+    'Other',
+    'Pakistan Studies',
+    'Physics',
+    'Science'
+  ) then
     raise exception 'Choose a valid project subject.';
   end if;
 

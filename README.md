@@ -2,7 +2,7 @@
 
 ## Connect Supabase
 
-1. In Supabase, open **SQL Editor**, paste the contents of [`supabase/schema.sql`](./supabase/schema.sql), and run it. It creates the sample projects, vote and student-profile tables, configures row-level security, adds the subject and campus categories, and installs the vote/admin functions. If you already ran an older version, run this updated script to remove the unused voter-roster and ballot tables; existing project votes are kept.
+1. In Supabase, open **SQL Editor** and run [`supabase/schema.sql`](./supabase/schema.sql), then [`supabase/project_catalog.sql`](./supabase/project_catalog.sql). The schema creates the vote and student-profile tables, configures row-level security, and installs the vote/admin functions. The catalog script imports project names and subjects for both campuses and permanently removes projects and vote records not in the supplied catalog. For an existing installation, run only `project_catalog.sql` once.
 2. In the Supabase dashboard, open **Project Settings → API Keys** and copy the Project URL and publishable key into `.env`:
    ```env
    VITE_SUPABASE_URL=https://YOUR_PROJECT_ID.supabase.co

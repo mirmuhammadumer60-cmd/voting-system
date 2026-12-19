@@ -3,7 +3,22 @@ import { supabase } from './lib/supabase'
 import { buildProjectVoteWorkbook } from './lib/projectVoteWorkbook'
 import './App.css'
 
-const PROJECT_SUBJECTS = ['Computer', 'Science', 'Maths', 'Other']
+const PROJECT_SUBJECTS = [
+  'Biology',
+  'Chemistry',
+  'Computer',
+  'Computer Science',
+  'Gaza & Palestine',
+  'Geography',
+  'History',
+  'Islamiyat',
+  'Maths',
+  'Mathematics',
+  'Other',
+  'Pakistan Studies',
+  'Physics',
+  'Science',
+]
 const PROJECT_CAMPUSES = ['Boys campus', 'Olevels Campus']
 
 function downloadVoteSpreadsheet(projects) {
@@ -320,6 +335,7 @@ function VotingApp() {
               {visibleProjects.map((project) => {
                 const isSelected = selectedProjects.includes(project.slug)
                 const isPending = pendingProject === project.slug
+                const isLimitReached = selectedProjects.length >= 3 && !isSelected
 
                 return (
                   <article
@@ -333,11 +349,14 @@ function VotingApp() {
                       </div>
                       <button
                         type="button"
-                        className={`vote-button ${isSelected ? 'voted' : ''}`}
+                        className={`vote-button ${isSelected ? 'voted' : ''} ${isLimitReached ? 'limit-reached' : ''}`}
                         onClick={() => toggleVote(project.slug)}
-                        disabled={Boolean(pendingProject)}
+                        disabled={Boolean(pendingProject) || isLimitReached}
                         aria-pressed={isSelected}
-                        aria-label={`${isSelected ? 'Unvote' : 'Vote for'} ${project.title}`}
+                        aria-label={isLimitReached
+                          ? `Vote limit reached for ${project.title}`
+                          : `${isSelected ? 'Unvote' : 'Vote for'} ${project.title}`}
+                        title={isLimitReached ? 'Remove a vote to choose this project' : undefined}
                       >
                         {isPending ? 'Saving…' : isSelected ? 'Voted' : 'Vote'}
                       </button>
